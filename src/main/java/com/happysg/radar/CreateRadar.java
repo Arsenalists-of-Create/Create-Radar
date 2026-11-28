@@ -173,12 +173,15 @@ public class CreateRadar {
             AllDataBehaviors.registerDefaults();
 
             BlockStressValues.IMPACTS.register(ModBlocks.RADAR_BEARING_BLOCK.get(), () -> 4d);
+            BlockStressValues.IMPACTS.register(ModBlocks.SONAR_BEARING.get(), () -> 4d);
+            BlockStressValues.IMPACTS.register(ModBlocks.SKY_RADAR.get(), () -> 4d);
             BlockStressValues.IMPACTS.register(ModBlocks.AUTO_YAW_CONTROLLER_BLOCK.get(), () -> 64d);
             BlockStressValues.IMPACTS.register(ModBlocks.AUTO_PITCH_CONTROLLER_BLOCK.get(), () -> 64d);
 
             BlockStressValues.IMPACTS.register(ModBlocks.RADAR_RECEIVER_BLOCK.get(), () -> 0d);
             BlockStressValues.IMPACTS.register(ModBlocks.RADAR_DISH_BLOCK.get(), () -> 0d);
             BlockStressValues.IMPACTS.register(ModBlocks.RADAR_PLATE_BLOCK.get(), () -> 0d);
+            BlockStressValues.IMPACTS.register(ModBlocks.SONAR_SENSOR.get(), () -> 0d);
             BlockStressValues.IMPACTS.register(ModBlocks.CREATIVE_RADAR_PLATE_BLOCK.get(), () -> 0d);
             EarlyDiagnosticJournal.record("COMMON_SETUP", "COMPLETE", Map.of());
         });
