@@ -175,6 +175,8 @@ public class CreateRadar {
             ModContraptionTypes.register();
             // Stress values
             BlockStressValues.IMPACTS.register(ModBlocks.RADAR_BEARING_BLOCK.get(), () -> 4d);
+            BlockStressValues.IMPACTS.register(ModBlocks.SONAR_BEARING.get(), () -> 4d);
+            //BlockStressValues.IMPACTS.register(ModBlocks.SONAR_SENSOR.get(), () -> 4d);
             BlockStressValues.IMPACTS.register(ModBlocks.AUTO_YAW_CONTROLLER_BLOCK.get(), () -> 64);
             BlockStressValues.IMPACTS.register(ModBlocks.AUTO_PITCH_CONTROLLER_BLOCK.get(), () -> 64d);
           //  BlockStressValues.IMPACTS.register(ModBlocks.TRACK_CONTROLLER_BLOCK.get(), () -> 16d);
@@ -183,7 +185,7 @@ public class CreateRadar {
             BlockStressValues.IMPACTS.register(ModBlocks.RADAR_DISH_BLOCK.get(), () -> 0d);
             BlockStressValues.IMPACTS.register(ModBlocks.RADAR_PLATE_BLOCK.get(), () -> 0d);
             BlockStressValues.IMPACTS.register(ModBlocks.CREATIVE_RADAR_PLATE_BLOCK.get(), () -> 0d);
-            BlockStressValues.IMPACTS.register(ModBlocks.SKY_RADAR.get(), () -> 4096d);
+            BlockStressValues.IMPACTS.register(ModBlocks.SKY_RADAR.get(), () -> 4d);
         });
 
         ModMessages.register();
