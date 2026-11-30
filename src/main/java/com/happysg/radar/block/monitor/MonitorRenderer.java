@@ -1431,34 +1431,15 @@ public class MonitorRenderer extends SmartBlockEntityRenderer<MonitorBlockEntity
     }
 
     private String getSlugForTrack(RadarTrack track, MonitorBlockEntity mon) {
-        if (mon.getLevel() == null) return null;
-
-        if ("Sable:ship".equals(track.entityType())) {
+        if ("Sable:ship".equals(track.entityType()) || track.trackCategory() == TrackCategory.PLAYER) {
             String name = track.getDisplayName();
             return name.isBlank() ? null : name;
-        }
-
-        // Players: null-safe
-        if (track.trackCategory() == TrackCategory.PLAYER) {
-            UUID uuid;
-            try {
-                uuid = UUID.fromString(track.getId());
-            } catch (IllegalArgumentException ignored) {
-                return null;
-            }
-
-            Player sp = mon.getLevel().getPlayerByUUID(uuid);
-
-             return sp != null ? sp.getName().getString() : null;
         }
 
         return null;
     }
 
-
-    private void renderTrackLabel(PoseStack ms, MultiBufferSource bufferSource,
-                                  String text, float xCenter, float zBelow, float depth,
-                                  float alpha) {
+    private void renderTrackLabel(PoseStack ms, MultiBufferSource bufferSource, String text, float xCenter, float zBelow, float depth, float alpha) {
         renderTrackLabel(ms, bufferSource, text, xCenter, zBelow, depth,
                 alpha, 0xFFFFFF);
     }

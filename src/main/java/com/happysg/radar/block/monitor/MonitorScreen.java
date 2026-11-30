@@ -1457,25 +1457,14 @@ public class MonitorScreen extends Screen {
     }
 
     private String getLabelForTrack(RadarTrack track, MonitorBlockEntity mon) {
-        if (mon.getLevel() == null) return null;
-
-        if ("Sable:ship".equals(track.entityType())) {
+        if ("Sable:ship".equals(track.entityType()) || track.trackCategory() == TrackCategory.PLAYER) {
             String name = track.getDisplayName();
             return name.isBlank() ? null : name;
         }
 
-        if (track.trackCategory() == TrackCategory.PLAYER) {
-            try {
-                UUID uuid = UUID.fromString(track.getId());
-                Player p = mon.getLevel().getPlayerByUUID(uuid);
-                return p != null ? p.getName().getString() : null;
-            } catch (IllegalArgumentException ignored) {
-                return null;
-            }
-        }
-
         return null;
     }
+
     private void layoutUi() {
         int gap = scaled(TOOLBAR_GAP_PX);
         toolbarWidth = scaled(TOOLBAR_BUTTON_WIDTH_PX);

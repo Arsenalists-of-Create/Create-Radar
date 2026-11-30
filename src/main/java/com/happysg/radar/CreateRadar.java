@@ -175,6 +175,7 @@ public class CreateRadar {
             BlockStressValues.IMPACTS.register(ModBlocks.RADAR_BEARING_BLOCK.get(), () -> 4d);
             BlockStressValues.IMPACTS.register(ModBlocks.SONAR_BEARING.get(), () -> 4d);
             BlockStressValues.IMPACTS.register(ModBlocks.SKY_RADAR.get(), () -> 4d);
+            BlockStressValues.IMPACTS.register(ModBlocks.DIRECTIONAL_JAMMER.get(), () -> 4d);
             BlockStressValues.IMPACTS.register(ModBlocks.AUTO_YAW_CONTROLLER_BLOCK.get(), () -> 64d);
             BlockStressValues.IMPACTS.register(ModBlocks.AUTO_PITCH_CONTROLLER_BLOCK.get(), () -> 64d);
 

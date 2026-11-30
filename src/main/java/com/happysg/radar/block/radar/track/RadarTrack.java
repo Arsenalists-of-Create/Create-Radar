@@ -9,6 +9,7 @@ import net.createmod.catnip.theme.Color;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
@@ -88,6 +89,10 @@ public class RadarTrack implements RadarContact {
     public RadarTrack(Entity entity) {
         this(entity.getUUID().toString(), entity.position(), entity.getDeltaMovement(), entity.level().getGameTime(),
                 TrackCategory.get(entity), entity.getType().toString(), entity.getBbHeight());
+
+        if (entity instanceof Player player) {
+            displayName = player.getName().getString();
+        }
     }
 
     public RadarTrack copy() {
@@ -297,6 +302,10 @@ public class RadarTrack implements RadarContact {
         position = entity.position();
         velocity = entity.getDeltaMovement();
         scannedTime = entity.level().getGameTime();
+
+        if (entity instanceof Player player) {
+            displayName = player.getName().getString();
+        }
     }
 
     public void updateRadarTrack(SubLevelAccess ship, Level level) {
