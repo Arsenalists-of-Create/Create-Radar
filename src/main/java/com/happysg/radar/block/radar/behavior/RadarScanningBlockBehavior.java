@@ -146,10 +146,7 @@ public class RadarScanningBlockBehavior extends BlockEntityBehaviour {
         super.tick();
         if (blockEntity.getLevel() == null || blockEntity.getLevel().isClientSide)
             return;
-        if(blockEntity.getLevel().getGameTime() %5!=1)return;
         removeDeadTracks();
-        if (running)
-            updateRadarTracks();
         if (running) {
             scannedEntities.clear();
             scannedShips.clear();
@@ -158,6 +155,7 @@ public class RadarScanningBlockBehavior extends BlockEntityBehaviour {
             scanForEntityTracks();
             if (Mods.SABLE.isLoaded() && scanSable)
                 scanForSableTracks();
+            updateRadarTracks();
         }
     }
 
@@ -600,11 +598,11 @@ public class RadarScanningBlockBehavior extends BlockEntityBehaviour {
         Level level = blockEntity.getLevel();
         if (level != null && RadarPhysics.isInMovingFrame(level, blockEntity.getBlockPos())) {
             double reach = Math.hypot(horizontalRange, yScan);
-            return new AABB(x - reach, Math.max(y - reach, level.getMinBuildHeight()), z - reach, x + reach, Math.min(y + reach, level.getMaxBuildHeight()), z + reach);
+            return new AABB(x - reach, Math.max(y - reach, level.getMinBuildHeight()), z - reach, x + reach, y + reach, z + reach);
         }
 
         double minY = level != null ? Math.max(y - yScan, level.getMinBuildHeight()) : y - yScan;
-        double maxY = level != null ? Math.min(y + yScan, level.getMaxBuildHeight()) : y + yScan;
+        double maxY = y + yScan;
 
         return new AABB(
                 x - horizontalRange, minY, z - horizontalRange,
