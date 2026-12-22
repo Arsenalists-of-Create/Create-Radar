@@ -4,6 +4,7 @@ import com.happysg.radar.CreateRadar;
 
 import com.happysg.radar.block.arad.rwr.RadarWarningReceiverBlock;
 import com.happysg.radar.block.arad.jammer.JammerBlock;
+import com.happysg.radar.block.backup.BackupDriveBlock;
 import com.happysg.radar.block.controller.id.IdentificationTransponder;
 import com.happysg.radar.block.controller.networkcontroller.NetworkFiltererBlock;
 import com.happysg.radar.block.controller.firing.FireControllerBlock;
@@ -296,6 +297,15 @@ public class ModBlocks {
                     .transform(axeOrPickaxe())
                     .blockstate((ctx, prov) -> prov.directionalBlock(ctx.getEntry(),
                             prov.models().getExistingFile(ctx.getId()), 0))
+                    .simpleItem()
+                    .register();
+
+    public static final BlockEntry<BackupDriveBlock> BACKUP_DRIVE =
+            REGISTRATE.block("backup_drive", BackupDriveBlock::new)
+                    .initialProperties(SharedProperties::softMetal)
+                    .properties(p -> p.strength(0.8f))
+                    .transform(axeOrPickaxe())
+                    .blockstate((c, p) -> p.horizontalBlock(c.getEntry(), AssetLookup.standardModel(c, p)))
                     .simpleItem()
                     .register();
 

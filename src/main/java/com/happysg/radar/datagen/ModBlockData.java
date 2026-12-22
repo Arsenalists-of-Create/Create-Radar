@@ -22,6 +22,7 @@ public final class ModBlockData {
                 ModBlocks.AUTO_PITCH_CONTROLLER_BLOCK,
                 ModBlocks.FIRE_CONTROLLER_BLOCK,
                 ModBlocks.NETWORK_FILTERER_BLOCK,
+                ModBlocks.BACKUP_DRIVE,
                 ModBlocks.STATIONARY_RADAR,
                 ModBlocks.ID_BLOCK,
                 ModBlocks.RWR_BLOCK,

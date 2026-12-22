@@ -1551,6 +1551,17 @@ public class MonitorBlockEntity extends SmartBlockEntity implements IHaveHoverin
     }
 
 
+    /**
+     * Replaces a controller position copied from another monitor. Unlike {@link #setControllerPos},
+     * this leaves the network of the monitor at the old position alone.
+     */
+    public void forgetCopiedController(BlockPos newController, int size) {
+        this.controller = newController.immutable();
+        this.radius = size;
+        setChanged();
+        sendData();
+    }
+
     public boolean isController() {
         return worldPosition.equals(getControllerPos());
     }

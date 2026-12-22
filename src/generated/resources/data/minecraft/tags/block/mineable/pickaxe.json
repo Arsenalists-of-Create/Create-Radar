@@ -12,6 +12,7 @@
     "create_radar:auto_pitch_controller",
     "create_radar:fire_controller",
     "create_radar:network_filterer",
+    "create_radar:backup_drive",
     "create_radar:plane_radar",
     "create_radar:identification_transponder",
     "create_radar:radar_warning_receiver",

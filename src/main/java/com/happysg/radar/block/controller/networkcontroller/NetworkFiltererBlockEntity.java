@@ -2022,6 +2022,17 @@ public class NetworkFiltererBlockEntity extends BlockEntity implements PartialSa
         return data.copyTag();
     }
 
+    /**
+     * Copy tools such as Axiom also copy the original's position. While that is set, this controller
+     * stays inactive because it takes itself for the original after a move.
+     */
+    public void forgetCopiedPosition() {
+        if (lastKnownPos.equals(worldPosition)) return;
+        lastKnownPos = worldPosition.immutable();
+        setChanged();
+        applyFiltersToNetwork();
+    }
+
     public void onSableMovedFrom(BlockPos oldPos) {
         if (!(level instanceof ServerLevel serverLevel) || oldPos == null || oldPos.equals(worldPosition)) {
             return;

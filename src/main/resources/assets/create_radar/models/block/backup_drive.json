@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "create:block/brass_casing",
+    "side": "create:block/brass_casing",
+    "front": "create_radar:block/id_block_side"
+  }
+}

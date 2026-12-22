@@ -67,6 +67,7 @@ public class ModCreativeTabs {
         pOutput.accept(ModBlocks.AUTO_YAW_CONTROLLER_BLOCK);
         pOutput.accept(ModBlocks.AUTO_PITCH_CONTROLLER_BLOCK);
         pOutput.accept(ModBlocks.NETWORK_FILTERER_BLOCK);
+        pOutput.accept(ModBlocks.BACKUP_DRIVE);
         pOutput.accept(ModBlocks.FIRE_CONTROLLER_BLOCK);
         pOutput.accept(ModBlocks.SKY_RADAR);
         pOutput.accept(ModBlocks.SONAR_BEARING);
