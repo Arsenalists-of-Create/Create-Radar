@@ -112,6 +112,8 @@ public class MonitorBlockEntity extends SmartBlockEntity implements IHaveHoverin
     private CompoundTag lastSerializedFilterTag;
     private BlockPos lastKnownPos = BlockPos.ZERO;
     private int foreignScreenTicks;
+    private static final int FRAME_CHECK_INTERVAL = 10;
+    private int frameCheckTicks = 3;
     public final List<SafeZone> safeZones = new ArrayList<>();
     private boolean safeZoneSyncPending = false;
 
@@ -331,6 +333,11 @@ public class MonitorBlockEntity extends SmartBlockEntity implements IHaveHoverin
             foreignScreenTicks = 0;
         } else if (++foreignScreenTicks > 1) {
             MonitorMultiBlockHelper.repairCopy((ServerLevel) level, this);
+        }
+
+        if (--frameCheckTicks <= 0 && !isVirtual()) {
+            frameCheckTicks = FRAME_CHECK_INTERVAL;
+            MonitorMultiBlockHelper.repairFrame(level, this);
         }
 
         if (!level.isClientSide && level instanceof ServerLevel sl && isController()) {

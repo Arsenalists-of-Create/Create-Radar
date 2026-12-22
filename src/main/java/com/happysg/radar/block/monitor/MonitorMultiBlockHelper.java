@@ -10,6 +10,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.HashSet;
@@ -70,23 +71,11 @@ public class MonitorMultiBlockHelper {
         boolean wasForming = forming;
         forming = true;
         try {
-            MonitorBlock.Shape shape;
             Direction facing = pLevel.getBlockState(pPos).getValue(FACING);
             for (int i = 0; i < size; i++) {
                 for (int j = 0; j < size; j++) {
-                    if (size == 1) shape = MonitorBlock.Shape.SINGLE;
-                    else if (i == 0 && j == 0) shape = MonitorBlock.Shape.LOWER_RIGHT;
-                    else if (i == 0 && j == size - 1) shape = MonitorBlock.Shape.LOWER_LEFT;
-                    else if (i == size - 1 && j == 0) shape = MonitorBlock.Shape.UPPER_RIGHT;
-                    else if (i == size - 1 && j == size - 1) shape = MonitorBlock.Shape.UPPER_LEFT;
-                    else if (i == 0) shape = MonitorBlock.Shape.LOWER_CENTER;
-                    else if (i == size - 1) shape = MonitorBlock.Shape.UPPER_CENTER;
-                    else if (j == 0) shape = MonitorBlock.Shape.MIDDLE_RIGHT;
-                    else if (j == size - 1) shape = MonitorBlock.Shape.MIDDLE_LEFT;
-                    else shape = MonitorBlock.Shape.CENTER;
-
                     BlockPos pos = pPos.above(i).relative(facing.getClockWise(), j);
-                    pLevel.setBlockAndUpdate(pos, pState.setValue(SHAPE, shape));
+                    pLevel.setBlockAndUpdate(pos, pState.setValue(SHAPE, shapeAt(i, j, size)));
                     if (pLevel.getBlockEntity(pos) instanceof MonitorBlockEntity monitor) {
                         monitor.setControllerPos(pPos, size);
 
@@ -98,6 +87,58 @@ public class MonitorMultiBlockHelper {
             }
         } finally {
             forming = wasForming;
+        }
+    }
+
+    private static MonitorBlock.Shape shapeAt(int up, int side, int size) {
+        if (size == 1) return MonitorBlock.Shape.SINGLE;
+        if (up == 0 && side == 0) return MonitorBlock.Shape.LOWER_RIGHT;
+        if (up == 0 && side == size - 1) return MonitorBlock.Shape.LOWER_LEFT;
+        if (up == size - 1 && side == 0) return MonitorBlock.Shape.UPPER_RIGHT;
+        if (up == size - 1 && side == size - 1) return MonitorBlock.Shape.UPPER_LEFT;
+        if (up == 0) return MonitorBlock.Shape.LOWER_CENTER;
+        if (up == size - 1) return MonitorBlock.Shape.UPPER_CENTER;
+        if (side == 0) return MonitorBlock.Shape.MIDDLE_RIGHT;
+        if (side == size - 1) return MonitorBlock.Shape.MIDDLE_LEFT;
+        return MonitorBlock.Shape.CENTER;
+    }
+
+    /**
+     * Gives a monitor the part of the frame that belongs to its place in the screen. Runs on both sides, because
+     * a client can miss the change, for example if the block was just placed or pasted there.
+     */
+    static void repairFrame(Level level, MonitorBlockEntity monitor) {
+        BlockPos pos = monitor.getBlockPos();
+        BlockState state = level.getBlockState(pos);
+        if (!state.is(ModBlocks.MONITOR.get())) return;
+
+        // The block that completes a screen gets its new shape while it is still being placed. The game then
+        // hands the block entity the outdated state.
+        if (monitor.getBlockState() != state) {
+            monitor.setBlockState(state);
+        }
+
+        // Single monitors inside a screen can come from earlier versions.
+        if (level instanceof ServerLevel serverLevel && monitor.getSize() == 1
+                && joinSurroundingScreen(serverLevel, monitor)) {
+            return;
+        }
+
+        BlockPos controllerPos = monitor.getControllerPos();
+        int size = monitor.getSize();
+        Direction facing = state.getValue(FACING);
+        if (!contains(controllerPos, facing, size, pos)) return;
+        if (size > 1 && !(level.isLoaded(controllerPos)
+                && level.getBlockEntity(controllerPos) instanceof MonitorBlockEntity controller
+                && controller.isController() && controller.getSize() == size)) {
+            return;
+        }
+
+        int up = pos.getY() - controllerPos.getY();
+        int side = pos.distManhattan(controllerPos) - up;
+        MonitorBlock.Shape shape = shapeAt(up, side, size);
+        if (state.getValue(SHAPE) != shape) {
+            level.setBlock(pos, state.setValue(SHAPE, shape), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         }
     }
 
@@ -120,6 +161,8 @@ public class MonitorMultiBlockHelper {
         BlockState state = monitor.getBlockState();
         int size = monitor.getCopiedSize();
 
+        if (joinSurroundingScreen(level, monitor)) return;
+
         if (size > 1 && size <= RadarConfig.server().monitorMaxSize.get()) {
             // Copies can stand side by side, so the shapes decide where a screen starts. Mirroring swaps its sides.
             for (boolean mirrored : new boolean[]{false, true}) {
@@ -136,6 +179,47 @@ public class MonitorMultiBlockHelper {
         }
 
         formMulti(state, level, pos, 1);
+    }
+
+    /**
+     * Puts a monitor back into the screen around it. Copy tools can place the blocks one by one and hand each
+     * its data right away. The last block then completes the screen, and falls out of it again because of its data.
+     */
+    private static boolean joinSurroundingScreen(ServerLevel level, MonitorBlockEntity monitor) {
+        BlockPos pos = monitor.getBlockPos();
+        BlockState state = monitor.getBlockState();
+        Direction facing = state.getValue(FACING);
+        int maxSize = RadarConfig.server().monitorMaxSize.get();
+        for (int down = 0; down < maxSize; down++) {
+            for (int left = 0; left < maxSize; left++) {
+                BlockPos corner = pos.below(down).relative(facing.getCounterClockWise(), left);
+                if (!corner.equals(pos) && level.isLoaded(corner)
+                        && level.getBlockEntity(corner) instanceof MonitorBlockEntity controller
+                        && controller.isController() && controller.getSize() > 1
+                        && controller.getBlockState().getValue(FACING) == facing
+                        && contains(corner, facing, controller.getSize(), pos)
+                        && isWholeScreen(level, corner, facing, controller.getSize())) {
+                    formMulti(state, level, corner, controller.getSize());
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Whether all blocks are there, and none of them is part of another screen. */
+    private static boolean isWholeScreen(ServerLevel level, BlockPos corner, Direction facing, int size) {
+        for (int i = 0; i < size; i++) {
+            for (int j = 0; j < size; j++) {
+                BlockPos pos = corner.above(i).relative(facing.getClockWise(), j);
+                if (!level.isLoaded(pos) || !(level.getBlockEntity(pos) instanceof MonitorBlockEntity part)
+                        || part.getBlockState().getValue(FACING) != facing
+                        || part.getSize() > 1 && !corner.equals(part.getControllerPos())) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static boolean isCompleteCopy(ServerLevel level, BlockPos corner, int size, MonitorBlockEntity monitor, boolean mirrored) {

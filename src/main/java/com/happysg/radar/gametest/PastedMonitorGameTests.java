@@ -22,6 +22,13 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -103,6 +110,58 @@ public final class PastedMonitorGameTests {
                 .thenSucceed();
     }
 
+    /** Copy tools can also place the blocks normally, which already forms a screen before the data is copied. */
+    @GameTest(templateNamespace = "simulated", template = TEMPLATE, timeoutTicks = 200)
+    public static void monitorPastedWithUpdatesBecomesItsOwnScreen(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos original = buildLinkedScreen(helper, 7, 2);
+        BlockPos allAtOnce = original.above(6);
+        BlockPos oneByOne = original.above(12);
+        helper.startSequence().thenIdle(5)
+                .thenExecute(() -> {
+                    for (boolean together : new boolean[]{true, false}) {
+                        BlockPos copy = together ? allAtOnce : oneByOne;
+                        for (int pass = 0; pass < (together ? 2 : 1); pass++) {
+                            for (BlockPos from : BlockPos.betweenClosed(original, original.above().east())) {
+                                BlockPos to = copy.offset(from.subtract(original));
+                                if (pass == 0) level.setBlockAndUpdate(to, level.getBlockState(from));
+                                if (pass == 1 || !together) {
+                                    level.getBlockEntity(to).loadWithComponents(level.getBlockEntity(from)
+                                            .saveWithoutMetadata(level.registryAccess()), level.registryAccess());
+                                }
+                            }
+                        }
+                    }
+                })
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    requireScreen(level, allAtOnce, 2);
+                    requireScreen(level, oneByOne, 2);
+                    requireLinkedScreen(level, original, 2);
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(templateNamespace = "simulated", template = TEMPLATE, timeoutTicks = 200)
+    public static void screenBrokenByEarlierVersionRepairsItself(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos main = buildLinkedScreen(helper, 8, 2);
+        BlockPos corner = main.above().east();
+        helper.startSequence().thenIdle(5)
+                .thenExecute(() -> {
+                    ((MonitorBlockEntity) level.getBlockEntity(corner)).setControllerPos(corner, 1);
+                    // Straight into the chunk, because placing the block would form the screen again.
+                    var chunk = level.getChunkAt(corner);
+                    chunk.getSection(chunk.getSectionIndex(corner.getY())).setBlockState(corner.getX() & 15, corner.getY() & 15,
+                            corner.getZ() & 15, level.getBlockState(corner).setValue(MonitorBlock.SHAPE, MonitorBlock.Shape.SINGLE));
+                    // That also moved the network's screen, which is not what happened to the broken ones.
+                    NetworkData.get(level).retargetEndpoint(level.dimension(), corner, main);
+                })
+                .thenIdle(20)
+                .thenExecute(() -> requireLinkedScreen(level, main, 2))
+                .thenSucceed();
+    }
+
     /** Axiom can stack copies next to each other. They all name the same original. */
     @GameTest(templateNamespace = "simulated", template = TEMPLATE, timeoutTicks = 200)
     public static void neighbouringPastedMonitorsStaySeparate(GameTestHelper helper) {
@@ -157,6 +216,57 @@ public final class PastedMonitorGameTests {
                     // It would fall onto neighbouring tests.
                     SubLevelContainer.getContainer(level).removeSubLevel(moved[0], SubLevelRemovalReason.REMOVED);
                 })
+                .thenSucceed();
+    }
+
+    /** Every piece must get its own part of the frame, whichever block completes the screen. */
+    @GameTest(templateNamespace = "simulated", template = TEMPLATE, timeoutTicks = 200)
+    public static void handPlacedMonitorGetsAWholeFrame(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(new BlockPos(1, 90 + 5 * 24, 1));
+        List<BlockPos> mains = new ArrayList<>();
+        for (int last = 0; last < 4; last++) {
+            BlockPos main = base.above(last * 4);
+            mains.add(main);
+            level.setBlockAndUpdate(main.south(), Blocks.STONE.defaultBlockState());
+            for (int i = 1; i <= 4; i++) {
+                int piece = (last + i) % 4;
+                BlockPos pos = main.above(piece / 2).east(piece % 2);
+                level.setBlockAndUpdate(pos.south(), Blocks.STONE.defaultBlockState());
+                Player player = helper.makeMockPlayer(GameType.CREATIVE);
+                player.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() - 3);
+                player.setYRot(0);
+                ItemStack stack = ModBlocks.MONITOR.asStack();
+                player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+                stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND,
+                        new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos.south(), false)));
+            }
+        }
+        helper.startSequence()
+                .thenExecute(() -> mains.forEach(main -> requireScreen(level, main, 2)))
+                .thenIdle(50)
+                .thenExecute(() -> mains.forEach(main -> requireScreen(level, main, 2)))
+                .thenSucceed();
+    }
+
+    /** Whatever left a piece with the wrong part of the frame, it must not stay like that. */
+    @GameTest(templateNamespace = "simulated", template = TEMPLATE, timeoutTicks = 200)
+    public static void wrongFramePieceRepairsItself(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos main = buildLinkedScreen(helper, 6, 3);
+        BlockPos corner = main.above(2).east(2);
+        helper.startSequence().thenIdle(20)
+                .thenExecute(() -> {
+                    require(level.getBlockEntity(corner).getBlockState() == level.getBlockState(corner),
+                            "The block entity remembers an outdated shape");
+                    for (BlockPos pos : new BlockPos[]{main, main.above().east(), corner}) {
+                        var chunk = level.getChunkAt(pos);
+                        chunk.getSection(chunk.getSectionIndex(pos.getY())).setBlockState(pos.getX() & 15, pos.getY() & 15,
+                                pos.getZ() & 15, level.getBlockState(pos).setValue(MonitorBlock.SHAPE, MonitorBlock.Shape.SINGLE));
+                    }
+                })
+                .thenIdle(15)
+                .thenExecute(() -> requireLinkedScreen(level, main, 3))
                 .thenSucceed();
     }
 
@@ -218,10 +328,18 @@ public final class PastedMonitorGameTests {
                 require(level.getBlockEntity(pos) instanceof MonitorBlockEntity part
                                 && main.equals(part.getControllerPos()) && part.getSize() == size,
                         "Block " + pos + " is not part of the " + size + "x" + size + " screen at " + main);
+                String shape = level.getBlockState(pos).getValue(MonitorBlock.SHAPE).getSerializedName();
+                String expected = shapeOf(up, side, size);
+                require(shape.equals(expected), "Piece " + up + "/" + side + " of " + size + " is " + shape + ", expected " + expected);
             }
         }
-        MonitorBlock.Shape expected = size == 1 ? MonitorBlock.Shape.SINGLE : MonitorBlock.Shape.LOWER_RIGHT;
-        require(level.getBlockState(main).getValue(MonitorBlock.SHAPE) == expected, "Wrong shape at " + main);
+    }
+
+    private static String shapeOf(int up, int side, int size) {
+        if (size == 1) return "single";
+        String row = up == 0 ? "lower" : up == size - 1 ? "upper" : "middle";
+        String column = side == 0 ? "right" : side == size - 1 ? "left" : "center";
+        return row.equals("middle") && column.equals("center") ? "center" : row + "_" + column;
     }
 
     private static void require(boolean condition, String message) {
