@@ -90,6 +90,14 @@ public class RadarBearingBlock extends BearingBlock implements IBE<RadarBearingB
     }
 
     @Override
+    public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean isMoving) {
+        super.onPlace(state, level, pos, oldState, isMoving);
+        if (isMoving && level.getBlockEntity(pos) instanceof RadarBearingBlockEntity radar) {
+            radar.markMovedByContraption();
+        }
+    }
+
+    @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
         if (state.is(newState.getBlock())) {
             super.onRemove(state, level, pos, newState, isMoving);
