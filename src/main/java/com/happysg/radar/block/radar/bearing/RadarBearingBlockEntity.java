@@ -6,6 +6,7 @@ import com.happysg.radar.api.physics.RadarPhysics;
 import com.happysg.radar.api.radar.RadarDetectionConfigurable;
 import com.happysg.radar.api.radar.RadarDetectionSettings;
 import com.happysg.radar.block.arad.aradnetworks.RadarContactRegistry;
+import com.happysg.radar.block.behavior.networks.CopiedPositionCheck;
 import com.happysg.radar.block.behavior.networks.NetworkData;
 import com.happysg.radar.block.behavior.networks.config.DetectionConfig;
 import com.happysg.radar.block.radar.behavior.IRadar;
@@ -46,6 +47,7 @@ import java.util.UUID;
 
 public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implements IRadar, RadarDetectionConfigurable {
     private BlockPos lastKnownPos;
+    private final CopiedPositionCheck copiedPositionCheck = new CopiedPositionCheck();
     private int dishCount;
     private boolean creative;
     private Direction receiverFacing = Direction.NORTH;
@@ -131,7 +133,13 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
                     return;
                 }
 
-                if (serverLevel.hasChunkAt(lastKnownPos) && serverLevel.getBlockEntity(lastKnownPos) instanceof com.happysg.radar.block.radar.behavior.IRadar) {
+                if (!data.isEndpointLinked(dim, lastKnownPos))
+                    return;
+
+                CopiedPositionCheck.Result origin = copiedPositionCheck.check(serverLevel, lastKnownPos, RadarBearingBlockEntity.class);
+                if (origin == CopiedPositionCheck.Result.WAITING)
+                    return;
+                if (origin == CopiedPositionCheck.Result.COPIED) {
                     lastKnownPos = worldPosition;
                     setChanged();
                     return;
