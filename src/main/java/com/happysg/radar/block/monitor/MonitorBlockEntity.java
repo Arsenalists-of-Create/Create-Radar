@@ -111,6 +111,7 @@ public class MonitorBlockEntity extends SmartBlockEntity implements IHaveHoverin
     private DetectionConfig lastSerializedFilter;
     private CompoundTag lastSerializedFilterTag;
     private BlockPos lastKnownPos = BlockPos.ZERO;
+    private int foreignScreenTicks;
     public final List<SafeZone> safeZones = new ArrayList<>();
     private boolean safeZoneSyncPending = false;
 
@@ -324,6 +325,13 @@ public class MonitorBlockEntity extends SmartBlockEntity implements IHaveHoverin
 //        if(activetrack != null){
 //            setSelectedTargetServer(activetrack);
 //        }
+
+        // Sable restores the screens it moved at the end of the tick, so give it one tick.
+        if (!namesForeignScreen()) {
+            foreignScreenTicks = 0;
+        } else if (++foreignScreenTicks > 1) {
+            MonitorMultiBlockHelper.repairCopy((ServerLevel) level, this);
+        }
 
         if (!level.isClientSide && level instanceof ServerLevel sl && isController()) {
             int monitorSyncInterval = getMonitorSyncIntervalTicks(sl);
@@ -1525,18 +1533,40 @@ public class MonitorBlockEntity extends SmartBlockEntity implements IHaveHoverin
 
     public BlockPos getControllerPos() {
 
-        if (controller == null) return worldPosition;
+        if (controller == null || namesForeignScreen()) return worldPosition;
         return controller;
     }
 
 
     public int getSize() {
+        return namesForeignScreen() ? 1 : radius;
+    }
+
+    /**
+     * Copy tools also copy the position of the original's main block. Using it would change the original's
+     * screen and network, so a copy counts as a single monitor until it is repaired. The client keeps
+     * showing what the server sent.
+     */
+    private boolean namesForeignScreen() {
+        return controller != null && level instanceof ServerLevel
+                && getBlockState().hasProperty(MonitorBlock.FACING)
+                && !MonitorMultiBlockHelper.contains(controller, getBlockState().getValue(MonitorBlock.FACING), radius, worldPosition);
+    }
+
+    /** Whether this block was copied from the same screen, and does not belong to a screen here yet. */
+    boolean isCopyOfSameScreen(MonitorBlockEntity other) {
+        return namesForeignScreen() && other.namesForeignScreen()
+                && controller.equals(other.controller) && radius == other.radius;
+    }
+
+    /** Size of the screen this block was copied from. */
+    int getCopiedSize() {
         return radius;
     }
 
     public void setControllerPos(BlockPos newController, int size) {
         if (level instanceof ServerLevel sl) {
-            BlockPos oldController = this.controller == null ? worldPosition : this.controller;
+            BlockPos oldController = getControllerPos();
 
             if (!oldController.equals(newController)) {
                 NetworkData.get(sl).retargetEndpoint(sl.dimension(), oldController, newController);

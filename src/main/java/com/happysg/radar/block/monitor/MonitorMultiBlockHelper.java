@@ -114,6 +114,51 @@ public class MonitorMultiBlockHelper {
         formMulti(state, level, controllerPos, size);
     }
 
+    /** Turns a copied screen into a screen of its own, or into single monitors if parts are missing. */
+    static void repairCopy(ServerLevel level, MonitorBlockEntity monitor) {
+        BlockPos pos = monitor.getBlockPos();
+        BlockState state = monitor.getBlockState();
+        int size = monitor.getCopiedSize();
+
+        if (size > 1 && size <= RadarConfig.server().monitorMaxSize.get()) {
+            // Copies can stand side by side, so the shapes decide where a screen starts. Mirroring swaps its sides.
+            for (boolean mirrored : new boolean[]{false, true}) {
+                for (int down = 0; down < size; down++) {
+                    for (int left = 0; left < size; left++) {
+                        BlockPos corner = pos.below(down).relative(state.getValue(FACING).getCounterClockWise(), left);
+                        if (isCompleteCopy(level, corner, size, monitor, mirrored)) {
+                            formMulti(state, level, corner, size);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        formMulti(state, level, pos, 1);
+    }
+
+    private static boolean isCompleteCopy(ServerLevel level, BlockPos corner, int size, MonitorBlockEntity monitor, boolean mirrored) {
+        Direction facing = monitor.getBlockState().getValue(FACING);
+        Direction right = facing.getClockWise();
+        for (int i = 0; i < size; i++) {
+            for (int j = 0; j < size; j++) {
+                BlockPos pos = corner.above(i).relative(right, j);
+                if (!level.isLoaded(pos)
+                        || !(level.getBlockEntity(pos) instanceof MonitorBlockEntity part)
+                        || part.getBlockState().getValue(FACING) != facing
+                        || !monitor.isCopyOfSameScreen(part)) {
+                    return false;
+                }
+            }
+        }
+
+        MonitorBlock.Shape first = level.getBlockState(corner).getValue(SHAPE);
+        MonitorBlock.Shape last = level.getBlockState(corner.relative(right, size - 1)).getValue(SHAPE);
+        return first == (mirrored ? MonitorBlock.Shape.LOWER_LEFT : MonitorBlock.Shape.LOWER_RIGHT)
+                && last == (mirrored ? MonitorBlock.Shape.LOWER_RIGHT : MonitorBlock.Shape.LOWER_LEFT);
+    }
+
     private static void destroyMulti(BlockState pState, Level pLevel, BlockPos removedPos, BlockPos controllerPos, int size) {
         if (size == 1) return;
 
@@ -428,7 +473,7 @@ public class MonitorMultiBlockHelper {
         return getSize(pLevel, pos) > 1;
     }
 
-    private static boolean contains(BlockPos controller, Direction facing, int size, BlockPos pos) {
+    static boolean contains(BlockPos controller, Direction facing, int size, BlockPos pos) {
         Direction right = facing.getClockWise();
         int upOffset = pos.getY() - controller.getY();
         int rightOffset = (pos.getX() - controller.getX()) * right.getStepX()
