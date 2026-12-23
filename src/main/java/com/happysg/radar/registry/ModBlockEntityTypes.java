@@ -7,6 +7,7 @@ import com.happysg.radar.block.arad.rwr.RadarWarningReceiverBlockEntity;
 import com.happysg.radar.block.arad.jammer.JammerBlockEntity;
 import com.happysg.radar.block.arad.jammer.JammerRenderer;
 import com.happysg.radar.block.arad.jammer.JammerVisual;
+import com.happysg.radar.block.backup.BackupDriveBlockEntity;
 import com.happysg.radar.block.controller.kinetic.ControllerShaftRenderer;
 import com.happysg.radar.block.controller.kinetic.ControllerShaftVisual;
 import com.happysg.radar.block.controller.networkcontroller.NetworkFiltererBlockEntity;
@@ -79,6 +80,11 @@ public class ModBlockEntityTypes {
             .blockEntity("network_filterer_block_entity", NetworkFiltererBlockEntity::new)
             .validBlocks(ModBlocks.NETWORK_FILTERER_BLOCK)
             .renderer(()-> NetworkFiltererRenderer::new)
+            .register();
+
+    public static final BlockEntityEntry<BackupDriveBlockEntity> BACKUP_DRIVE = REGISTRATE
+            .blockEntity("backup_drive", BackupDriveBlockEntity::new)
+            .validBlocks(ModBlocks.BACKUP_DRIVE)
             .register();
 
     public static final BlockEntityEntry<StationaryRadarBlockEntity> STATIONARY_RADAR_BE = REGISTRATE

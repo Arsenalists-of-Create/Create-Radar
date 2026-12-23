@@ -55,6 +55,11 @@ public final class NetworkHandler {
                 SetControllerMovementLimitsPacket::handle
         );
         registrar.playToServer(
+                BackupDrivePacket.TYPE,
+                BackupDrivePacket.STREAM_CODEC,
+                BackupDrivePacket::handle
+        );
+        registrar.playToServer(
                 ControllerCollisionSnapshotRequestPacket.TYPE,
                 ControllerCollisionSnapshotRequestPacket.STREAM_CODEC,
                 ControllerCollisionSnapshotRequestPacket::handle

@@ -401,6 +401,15 @@ public class MonitorMultiBlockHelper {
         return null;
     }
 
+    /** False if the monitor names a controller it is not part of, for example after being copied. */
+    public static boolean belongsToController(Level level, MonitorBlockEntity monitor) {
+        BlockPos controllerPos = monitor.getControllerPos();
+        return level.isLoaded(controllerPos)
+                && level.getBlockEntity(controllerPos) instanceof MonitorBlockEntity controller
+                && controller.isController()
+                && contains(controllerPos, monitor.getBlockState().getValue(FACING), controller.getSize(), monitor.getBlockPos());
+    }
+
     public static int getSize(Level pLevel, BlockPos pPos) {
         if (!pLevel.getBlockState(pPos).is(ModBlocks.MONITOR.get())) return 0;
         Direction facing = pLevel.getBlockState(pPos).getValue(FACING);
