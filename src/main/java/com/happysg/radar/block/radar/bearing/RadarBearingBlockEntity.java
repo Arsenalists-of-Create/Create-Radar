@@ -6,6 +6,7 @@ import com.happysg.radar.api.physics.RadarPhysics;
 import com.happysg.radar.api.radar.RadarDetectionConfigurable;
 import com.happysg.radar.api.radar.RadarDetectionSettings;
 import com.happysg.radar.block.arad.aradnetworks.RadarContactRegistry;
+import com.happysg.radar.block.behavior.networks.CopiedPositionCheck;
 import com.happysg.radar.block.behavior.networks.NetworkData;
 import com.happysg.radar.block.behavior.networks.config.DetectionConfig;
 import com.happysg.radar.block.radar.behavior.IRadar;
@@ -20,6 +21,7 @@ import com.happysg.radar.compat.vs2.SableUtils;
 import com.happysg.radar.config.RadarConfig;
 import com.simibubi.create.AllSoundEvents;
 import com.simibubi.create.content.contraptions.AssemblyException;
+import com.simibubi.create.content.contraptions.Contraption;
 import com.simibubi.create.content.contraptions.ControlledContraptionEntity;
 import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlockEntity;
 import com.simibubi.create.api.stress.BlockStressValues;
@@ -33,6 +35,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -46,6 +49,7 @@ import java.util.UUID;
 
 public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implements IRadar, RadarDetectionConfigurable {
     private BlockPos lastKnownPos;
+    private final CopiedPositionCheck copiedPositionCheck = new CopiedPositionCheck();
     private int dishCount;
     private boolean creative;
     private Direction receiverFacing = Direction.NORTH;
@@ -53,6 +57,24 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
     private Collection<RadarTrack> networkFilteredTracks = List.of();
     private long lastFilterTick = -1;
     private UUID emitterId = UUID.randomUUID();
+
+    /** Copy tools paste an assembled radar's array as an entity at best, so give that time to arrive. */
+    private static final int ARRAY_WAIT_TICKS = 10;
+    /** When pasted back to where it was, a radar looks like a normally loaded one, only that no array comes back. */
+    private static final int LOST_ARRAY_TICKS = 40;
+    /** Time for the rotation to settle after pasting, which would otherwise assemble the radar. */
+    private static final int SETTLE_TICKS = 100;
+    private boolean loadedFromSave;
+    private boolean movedByContraption;
+    /** The array as it was saved, until its entity is back. */
+    @Nullable
+    private CompoundTag savedArray;
+    /** Set while the array travels in {@link #savedArray} instead of as an entity. */
+    private boolean arrayPacked;
+    /** Where this block was copied from, until the copy is set up. */
+    @Nullable
+    private BlockPos copiedFrom;
+    private int ticksSinceLoad;
 
 
     public RadarBearingBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
@@ -64,7 +86,8 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
     public void initialize() {
         super.initialize();
 
-        if (level != null && !level.isClientSide) {
+        // Only newly placed radars assemble by themselves. Saved and copied ones stay the way they were.
+        if (level != null && !level.isClientSide && !loadedFromSave) {
             assembleNextTick = true;
         }
     }
@@ -97,6 +120,9 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
     }
     @Override
     public void tick() {
+        if (!level.isClientSide) {
+            settleAfterLoading();
+        }
         super.tick();
 
         if (level instanceof ServerLevel serverLevel) {
@@ -131,7 +157,13 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
                     return;
                 }
 
-                if (serverLevel.hasChunkAt(lastKnownPos) && serverLevel.getBlockEntity(lastKnownPos) instanceof com.happysg.radar.block.radar.behavior.IRadar) {
+                if (!data.isEndpointLinked(dim, lastKnownPos))
+                    return;
+
+                CopiedPositionCheck.Result origin = copiedPositionCheck.check(serverLevel, lastKnownPos, RadarBearingBlockEntity.class);
+                if (origin == CopiedPositionCheck.Result.WAITING)
+                    return;
+                if (origin == CopiedPositionCheck.Result.COPIED) {
                     lastKnownPos = worldPosition;
                     setChanged();
                     return;
@@ -148,6 +180,82 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
         }
     }
 
+
+    private void settleAfterLoading() {
+        boolean waitingForArray = running && movedContraption == null && savedArray != null;
+        if (copiedFrom == null && !waitingForArray) {
+            savedArray = null;
+            return;
+        }
+
+        if (running && movedContraption != null) {
+            finishLoading();
+            return;
+        }
+
+        // No reaction to the rotation starting up. The player can still assemble it by hand.
+        assembleNextTick = false;
+        boolean staysHere = copiedFrom == null && !arrayPacked;
+        if (staysHere && !((ServerLevel) level).areEntitiesLoaded(ChunkPos.asLong(worldPosition))) return;
+
+        ticksSinceLoad++;
+        if (!running) {
+            if (ticksSinceLoad >= SETTLE_TICKS) finishLoading();
+        } else if (ticksSinceLoad >= (staysHere ? LOST_ARRAY_TICKS : ARRAY_WAIT_TICKS)) {
+            CompoundTag array = savedArray;
+            finishLoading();
+            if (array != null) {
+                restoreArray(array);
+            } else {
+                // Copied by an older version that did not save the array.
+                disassemble();
+            }
+        }
+    }
+
+    private void finishLoading() {
+        copiedFrom = null;
+        arrayPacked = false;
+        savedArray = null;
+        ticksSinceLoad = 0;
+        setChanged();
+    }
+
+    private void restoreArray(CompoundTag array) {
+        Contraption contraption = Contraption.fromNBT(level, array, false);
+        contraption.anchor = worldPosition.above();
+        spawnArray(contraption);
+        movedContraption.setAngle(angle);
+        updateScanning();
+    }
+
+    /**
+     * Sable moves blocks but not the entities on them. Without this, the array would fall back into blocks
+     * at the old position.
+     */
+    public void packArrayForMove() {
+        if (movedContraption == null || level == null || level.isClientSide) return;
+        savedArray = movedContraption.getContraption().writeNBT(level.registryAccess(), false);
+        arrayPacked = true;
+        movedContraption.discard();
+        movedContraption = null;
+    }
+
+    /** Create turns the array back into blocks before a contraption takes the radar along. */
+    void markMovedByContraption() {
+        movedByContraption = true;
+    }
+
+    @Override
+    public void attach(ControlledContraptionEntity contraption) {
+        if (level != null && !level.isClientSide && movedContraption != null
+                && movedContraption != contraption && movedContraption.isAlive()) {
+            // Two arrays for one radar, for example from a copy tool that also pastes entities.
+            contraption.discard();
+            return;
+        }
+        super.attach(contraption);
+    }
 
     private float getLocalScanAngle() {
         Vec3 receiverVector = new Vec3(receiverFacing.getStepX(), receiverFacing.getStepY(), receiverFacing.getStepZ());
@@ -195,6 +303,7 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
         RadarContraption contraption = createContraption();
         if (contraption == null)
             return;
+        finishLoading();
 
         if (isWindmill())
             award(AllAdvancements.WINDMILL);
@@ -234,12 +343,7 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
         }
 
         contraption.removeBlocksFromWorld(level, BlockPos.ZERO);
-        movedContraption = ControlledContraptionEntity.create(level, this, contraption);
-        BlockPos anchor = getBlockPosition().above();
-        movedContraption.setCustomName(Component.literal("Radar Array"));
-        movedContraption.setPos(anchor.getX(), anchor.getY(), anchor.getZ());
-        movedContraption.setRotationAxis(Direction.Axis.Y);
-        level.addFreshEntity(movedContraption);
+        spawnArray(contraption);
 
         AllSoundEvents.CONTRAPTION_ASSEMBLE.playOnServer(level, getBlockPos());
 
@@ -249,10 +353,23 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
         return contraption;
     }
 
+    private void spawnArray(Contraption contraption) {
+        movedContraption = ControlledContraptionEntity.create(level, this, contraption);
+        BlockPos anchor = getBlockPosition().above();
+        movedContraption.setCustomName(Component.literal("Radar Array"));
+        movedContraption.setPos(anchor.getX(), anchor.getY(), anchor.getZ());
+        movedContraption.setRotationAxis(Direction.Axis.Y);
+        level.addFreshEntity(movedContraption);
+    }
+
     private void updateContraptionData() {
         dishCount = getContraption().map(RadarContraption::getDishCount).orElse(0);
         receiverFacing = getContraption().map(RadarContraption::getReceiverFacing).orElse(Direction.NORTH);
         creative = getContraption().map(RadarContraption::isCreative).orElse(false);
+        updateScanning();
+    }
+
+    private void updateScanning() {
         scanningBehavior.setRange(getRange());
         scanningBehavior.setScanPos(PhysicsHandler.getWorldVec(this));
         scanningBehavior.setRunning(running);
@@ -279,6 +396,28 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
         creative = compound.getBoolean("creative");
         if (compound.contains("receiverFacing"))
             receiverFacing = Direction.from3DDataValue(compound.getInt("receiverFacing"));
+
+        if (!clientPacket) {
+            loadedFromSave = true;
+            savedArray = compound.contains("Array") ? compound.getCompound("Array") : null;
+            arrayPacked = savedArray != null && compound.getBoolean("ArrayPacked");
+            // Radars saved by older versions only have the position known to the network.
+            BlockPos savedAt = compound.contains("SavedPos") ? BlockPos.of(compound.getLong("SavedPos")) : lastKnownPos;
+            copiedFrom = null;
+            ticksSinceLoad = 0;
+            if (movedByContraption) {
+                savedArray = null;
+            } else {
+                // Create skips these for blocks placed with neighbour updates, which it takes for moved ones.
+                running = compound.getBoolean("Running");
+                angle = compound.getFloat("Angle");
+            }
+            if (!arrayPacked && !savedAt.equals(worldPosition)) {
+                copiedFrom = savedAt;
+                if (!movedByContraption) emitterId = UUID.randomUUID();
+            }
+            movedByContraption = false;
+        }
     }
 
     @Override
@@ -290,6 +429,18 @@ public class RadarBearingBlockEntity extends MechanicalBearingBlockEntity implem
         compound.putBoolean("creative", creative);
         if (receiverFacing != null)
             compound.putInt("receiverFacing", receiverFacing.get3DDataValue());
+
+        // Not needed for display, so it is not sent to players.
+        if (!clientPacket) {
+            compound.putLong("SavedPos", (copiedFrom != null ? copiedFrom : worldPosition).asLong());
+            CompoundTag array = movedContraption != null
+                    ? movedContraption.getContraption().writeNBT(registries, false)
+                    : running ? savedArray : null;
+            if (array != null) {
+                compound.put("Array", array);
+                compound.putBoolean("ArrayPacked", arrayPacked);
+            }
+        }
     }
 
     public int getDishCount() {

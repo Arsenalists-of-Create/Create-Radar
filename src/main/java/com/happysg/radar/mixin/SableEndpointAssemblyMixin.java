@@ -6,6 +6,7 @@ import com.happysg.radar.block.controller.firing.FireControllerBlock;
 import com.happysg.radar.block.controller.pitch.AutoPitchControllerBlock;
 import com.happysg.radar.block.controller.yaw.AutoYawControllerBlock;
 import com.happysg.radar.block.radar.bearing.RadarBearingBlock;
+import com.happysg.radar.block.radar.bearing.RadarBearingBlockEntity;
 import com.happysg.radar.block.radar.plane.StationaryRadarBlock;
 import com.happysg.radar.block.radar.skyradar.SkyRadarBlock;
 import com.happysg.radar.block.radar.sonar.bearing.SonarBearingBlock;
@@ -33,6 +34,9 @@ public abstract class SableEndpointAssemblyMixin
     @Override
     public void beforeMove(ServerLevel originLevel, ServerLevel resultingLevel, BlockState oldState, BlockPos oldPos, BlockPos newPos) {
         SableDataLinkRelocation.prepareEndpointMove(originLevel, oldPos);
+        if (originLevel.getBlockEntity(oldPos) instanceof RadarBearingBlockEntity radar) {
+            radar.packArrayForMove();
+        }
     }
 
     @Override

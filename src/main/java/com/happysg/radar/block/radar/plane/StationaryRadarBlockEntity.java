@@ -2,6 +2,7 @@ package com.happysg.radar.block.radar.plane;
 
 import com.happysg.radar.block.arad.aradnetworks.RadarContactRegistry;
 import com.happysg.radar.api.arad.ARADTargeting;
+import com.happysg.radar.block.behavior.networks.CopiedPositionCheck;
 import com.happysg.radar.block.behavior.networks.NetworkData;
 import com.happysg.radar.block.radar.behavior.IRadar;
 import com.happysg.radar.block.radar.behavior.RadarScanningBlockBehavior;
@@ -33,6 +34,7 @@ public class StationaryRadarBlockEntity extends SmartBlockEntity implements IRad
     private RadarScanningBlockBehavior scanningBehavior;
     private UUID emitterId = UUID.randomUUID();
     private BlockPos lastKnownPos;
+    private final CopiedPositionCheck copiedPositionCheck = new CopiedPositionCheck();
 
 
     public StationaryRadarBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
@@ -59,19 +61,31 @@ public class StationaryRadarBlockEntity extends SmartBlockEntity implements IRad
         return getAngleForDirection(getScanFacing());
     }
 
+    private void repairNetworkPosition(ServerLevel serverLevel) {
+        NetworkData data = NetworkData.get(serverLevel);
+        if (!data.isEndpointLinked(serverLevel.dimension(), worldPosition)) {
+            if (!data.isEndpointLinked(serverLevel.dimension(), lastKnownPos)) {
+                return;
+            }
+
+            CopiedPositionCheck.Result origin = copiedPositionCheck.check(serverLevel, lastKnownPos, StationaryRadarBlockEntity.class);
+            if (origin == CopiedPositionCheck.Result.WAITING) {
+                return;
+            }
+            if (origin == CopiedPositionCheck.Result.MOVED && !data.updateRadarPosition(serverLevel, lastKnownPos, worldPosition)) {
+                return;
+            }
+        }
+
+        lastKnownPos = worldPosition;
+        setChanged();
+    }
+
     @Override
     public void tick() {
         super.tick();
         if (level instanceof ServerLevel serverLevel && serverLevel.getGameTime() % 40 == 0 && !lastKnownPos.equals(worldPosition)) {
-            NetworkData data = NetworkData.get(serverLevel);
-
-            if (serverLevel.hasChunkAt(lastKnownPos) && serverLevel.getBlockEntity(lastKnownPos) instanceof StationaryRadarBlockEntity) {
-                lastKnownPos = worldPosition;
-                setChanged();
-            } else if (data.isEndpointLinked(serverLevel.dimension(), worldPosition) || data.updateRadarPosition(serverLevel, lastKnownPos, worldPosition)) {
-                lastKnownPos = worldPosition;
-                setChanged();
-            }
+            repairNetworkPosition(serverLevel);
         }
 
         if (level == null) {

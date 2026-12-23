@@ -6,6 +6,7 @@ import com.happysg.radar.api.arad.RollingRpmTracker;
 import com.happysg.radar.api.radar.rwr.RadarRwrEmitter;
 import com.happysg.radar.api.radar.rwr.RadarRwrTypes;
 import com.happysg.radar.block.arad.aradnetworks.ARADData;
+import com.happysg.radar.block.behavior.networks.CopiedPositionCheck;
 import com.happysg.radar.block.arad.rwr.ExternalRwrEmitterRegistry;
 import com.happysg.radar.config.RadarConfig;
 import com.happysg.radar.compat.vs2.PhysicsHandler;
@@ -76,6 +77,7 @@ public class JammerBlockEntity extends KineticBlockEntity {
     private float restYaw;
     private float restPitch;
     private BlockPos lastKnownPos;
+    private final CopiedPositionCheck copiedPositionCheck = new CopiedPositionCheck();
     private boolean aradLinked;
     private @Nullable String selectedEmitterSource;
     private @Nullable BlockPos selectingMonitorPos;
@@ -143,12 +145,23 @@ public class JammerBlockEntity extends KineticBlockEntity {
         }
 
         ARADData aradData = ARADData.get(serverLevel);
-        if (aradData.isJammerLinked(serverLevel.dimension(), worldPosition)
-                || aradData.updateJammerPosition(serverLevel.dimension(),
-                lastKnownPos, worldPosition)) {
-            lastKnownPos = worldPosition.immutable();
-            setChanged();
+        if (!aradData.isJammerLinked(serverLevel.dimension(), worldPosition)) {
+            if (!aradData.isJammerLinked(serverLevel.dimension(), lastKnownPos)) {
+                return;
+            }
+
+            CopiedPositionCheck.Result origin = copiedPositionCheck.check(serverLevel, lastKnownPos, JammerBlockEntity.class);
+            if (origin == CopiedPositionCheck.Result.WAITING) {
+                return;
+            }
+            if (origin == CopiedPositionCheck.Result.MOVED
+                    && !aradData.updateJammerPosition(serverLevel.dimension(), lastKnownPos, worldPosition)) {
+                return;
+            }
         }
+
+        lastKnownPos = worldPosition.immutable();
+        setChanged();
     }
 
     private void tickDischargeCycle(ServerLevel serverLevel) {

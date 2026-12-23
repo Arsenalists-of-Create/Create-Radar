@@ -7,6 +7,7 @@ import com.happysg.radar.api.radar.rwr.RadarRwrEvaluation;
 import com.happysg.radar.api.radar.rwr.RadarRwrTarget;
 import com.happysg.radar.block.arad.aradnetworks.RadarContactRegistry;
 import com.happysg.radar.block.arad.aradnetworks.ARADData;
+import com.happysg.radar.block.behavior.networks.CopiedPositionCheck;
 import com.happysg.radar.block.behavior.networks.NetworkData;
 import com.happysg.radar.block.behavior.networks.config.IdentificationConfig;
 import com.happysg.radar.block.controller.id.IDManager;
@@ -70,6 +71,7 @@ public class RadarWarningReceiverBlockEntity extends SmartBlockEntity {
     private boolean engagedRedstoneActive = false;
     private boolean engagedPulseHigh = true;
     private BlockPos lastKnownPos;
+    private final CopiedPositionCheck copiedPositionCheck = new CopiedPositionCheck();
 
     private boolean wasInRange = false;
     private final Set<String> knownInRangeSources = new HashSet<>();
@@ -166,22 +168,32 @@ public class RadarWarningReceiverBlockEntity extends SmartBlockEntity {
         tag.putLong("LastKnownPos", lastKnownPos.asLong());
     }
 
-    private void relocateAradNetworkIfNeeded(ServerLevel level) {
+    /** @return false while it is unknown whether this block was moved here or copied */
+    private boolean relocateAradNetworkIfNeeded(ServerLevel level) {
         if (lastKnownPos.equals(worldPosition)) {
-            return;
-        }
-
-        if (level.hasChunkAt(lastKnownPos) && level.getBlockEntity(lastKnownPos) instanceof RadarWarningReceiverBlockEntity) {
-            lastKnownPos = worldPosition;
-            setChanged();
-            return;
+            return true;
         }
 
         ARADData data = ARADData.get(level);
+        if (data.getGroup(level.dimension(), lastKnownPos) == null) {
+            return true;
+        }
+
+        CopiedPositionCheck.Result origin = copiedPositionCheck.check(level, lastKnownPos, RadarWarningReceiverBlockEntity.class);
+        if (origin == CopiedPositionCheck.Result.WAITING) {
+            return false;
+        }
+        if (origin == CopiedPositionCheck.Result.COPIED) {
+            lastKnownPos = worldPosition;
+            setChanged();
+            return true;
+        }
+
         if (data.updateRwrPosition(level.dimension(), lastKnownPos, worldPosition)) {
             lastKnownPos = worldPosition;
             setChanged();
         }
+        return true;
     }
 
     @Override
@@ -202,8 +214,10 @@ public class RadarWarningReceiverBlockEntity extends SmartBlockEntity {
 
         if (!(level instanceof ServerLevel sl)) return;
         if (level.getGameTime() % 5 == 0) {
-            relocateAradNetworkIfNeeded(sl);
-            reconcileAradContacts(sl);
+            // New contacts would create a second network that blocks the move.
+            if (relocateAradNetworkIfNeeded(sl)) {
+                reconcileAradContacts(sl);
+            }
         }
 
         if (sweepStartDelayTicks > 0) sweepStartDelayTicks--;

@@ -11,6 +11,7 @@ import com.happysg.radar.api.tracking.RadarSource;
 import com.happysg.radar.api.network.RadarNetworkApi;
 import com.happysg.radar.block.arad.aradnetworks.RadarContactRegistry;
 import com.happysg.radar.block.arad.jammer.DirectionalJammingService;
+import com.happysg.radar.block.behavior.networks.CopiedPositionCheck;
 import com.happysg.radar.block.behavior.networks.NetworkData;
 import com.happysg.radar.block.behavior.networks.SafeZone;
 import com.happysg.radar.block.behavior.networks.WeaponFiringControl;
@@ -121,6 +122,10 @@ public class NetworkFiltererBlockEntity extends BlockEntity implements PartialSa
     private  TargetingConfig targeting = TargetingConfig.DEFAULT;
     private List<SafeZone> safeZones = new ArrayList<>();
     private BlockPos lastKnownPos = BlockPos.ZERO;
+    /** Moving tools may place the new block a moment before they remove the old one. */
+    private static final int COPY_CONFIRM_TICKS = 40;
+    private final CopiedPositionCheck copiedPositionCheck = new CopiedPositionCheck();
+    private int copiedTicks;
     private List<RadarTrack> cachedTracks = List.of();
     @Nullable
     private String autoLimitRejectedTargetId;
@@ -162,7 +167,7 @@ public class NetworkFiltererBlockEntity extends BlockEntity implements PartialSa
 
         if (!be.lastKnownPos.equals(pos)) {
             if (!be.relocateNetworkIfNeeded(sl)) {
-                if (data.getGroup(sl.dimension(), be.lastKnownPos) != null) {
+                if (data.getGroup(sl.dimension(), be.lastKnownPos) != null && !be.isConfirmedCopy(sl)) {
                     return;
                 }
 
@@ -253,12 +258,21 @@ public class NetworkFiltererBlockEntity extends BlockEntity implements PartialSa
         };
     }
 
+    private boolean isConfirmedCopy(ServerLevel level) {
+        if (copiedPositionCheck.check(level, lastKnownPos, NetworkFiltererBlockEntity.class) != CopiedPositionCheck.Result.COPIED) {
+            copiedTicks = 0;
+            return false;
+        }
+        return ++copiedTicks >= COPY_CONFIRM_TICKS;
+    }
+
     private boolean relocateNetworkIfNeeded(ServerLevel level) {
         if (lastKnownPos == null || lastKnownPos.equals(worldPosition)) {
             return false;
         }
 
-        if (level.hasChunkAt(lastKnownPos) && level.getBlockEntity(lastKnownPos) instanceof NetworkFiltererBlockEntity) {
+        // In an unloaded chunk the original may still be there. The tick finds out.
+        if (!level.isLoaded(lastKnownPos) || level.getBlockEntity(lastKnownPos) instanceof NetworkFiltererBlockEntity) {
             return false;
         }
 
