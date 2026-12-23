@@ -5,6 +5,7 @@ import com.happysg.radar.registry.ModBlockEntityTypes;
 import com.mojang.serialization.MapCodec;
 import com.simibubi.create.foundation.block.IBE;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -22,6 +23,8 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.phys.BlockHitResult;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 /**
  * Stores the Radar Links around it, so they can be restored after the build was copied.
@@ -62,12 +65,18 @@ public class BackupDriveBlock extends HorizontalDirectionalBlock implements IBE<
         return state.setValue(FACING, mirror.mirror(state.getValue(FACING)));
     }
 
-    /** Right-click saves, or loads if something is stored. Sneak-right-click clears the drive. */
+    /** Right-click saves, or loads if something is stored. Sneak-right-click opens the menu. */
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                BlockHitResult hit) {
         if (!player.mayBuild()) {
             return InteractionResult.PASS;
+        }
+        if (player.isSecondaryUseActive()) {
+            if (level.isClientSide) {
+                Client.openScreen(level, pos);
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide);
         }
         if (!(level instanceof ServerLevel serverLevel)) {
             return InteractionResult.SUCCESS;
@@ -76,23 +85,19 @@ public class BackupDriveBlock extends HorizontalDirectionalBlock implements IBE<
             return InteractionResult.PASS;
         }
 
-        LinkSnapshot stored = drive.getSnapshot();
-        if (player.isShiftKeyDown()) {
-            drive.setSnapshot(null);
-            player.displayClientMessage(Component.translatable(MESSAGE + "cleared"), true);
-        } else if (stored == null) {
-            save(serverLevel, pos, state, drive, player);
+        if (drive.getSnapshot() == null) {
+            save(serverLevel, drive, player);
         } else {
-            load(serverLevel, pos, state, stored, player);
+            load(serverLevel, drive, player);
         }
         return InteractionResult.CONSUME;
     }
 
-    private static void save(ServerLevel level, BlockPos pos, BlockState state, BackupDriveBlockEntity drive,
-                             Player player) {
-        RadarLinkBackup.SaveResult result = RadarLinkBackup.save(level, pos, state.getValue(FACING));
+    public static void save(ServerLevel level, BackupDriveBlockEntity drive, Player player) {
+        RadarLinkBackup.SaveResult result = RadarLinkBackup.save(level, drive.getBlockPos(),
+                drive.getBlockState().getValue(FACING), drive.getRegion());
         if (result.snapshot().isEmpty()) {
-            player.displayClientMessage(Component.translatable(MESSAGE + "nothing_found", LinkSnapshot.RADIUS)
+            player.displayClientMessage(Component.translatable(MESSAGE + "nothing_found")
                     .withStyle(ChatFormatting.RED), true);
             return;
         }
@@ -101,16 +106,27 @@ public class BackupDriveBlock extends HorizontalDirectionalBlock implements IBE<
         MutableComponent message = Component.translatable(MESSAGE + "saved", result.snapshot().links().size());
         append(message, "out_of_range", result.outOfRange());
         append(message, "unsupported", result.unsupported());
+        if (!result.complete()) {
+            message.append(", ").append(Component.translatable(MESSAGE + "not_loaded").withStyle(ChatFormatting.GOLD));
+        }
         player.displayClientMessage(message, true);
     }
 
-    private static void load(ServerLevel level, BlockPos pos, BlockState state, LinkSnapshot stored, Player player) {
-        RadarLinkBackup.LoadResult result = RadarLinkBackup.load(level, pos, state.getValue(FACING), stored);
+    public static void load(ServerLevel level, BackupDriveBlockEntity drive, Player player) {
+        LinkSnapshot stored = drive.getSnapshot();
+        if (stored == null) return;
+        RadarLinkBackup.LoadResult result = RadarLinkBackup.load(level, drive.getBlockPos(),
+                drive.getBlockState().getValue(FACING), stored);
         MutableComponent message = Component.translatable(MESSAGE + "loaded", result.restored());
         append(message, "already_linked", result.alreadyLinked());
         append(message, "missing", result.missing());
         append(message, "in_use", result.inUse());
         player.displayClientMessage(message, true);
+    }
+
+    public static void clear(BackupDriveBlockEntity drive, Player player) {
+        drive.setSnapshot(null);
+        player.displayClientMessage(Component.translatable(MESSAGE + "cleared"), true);
     }
 
     private static void append(MutableComponent message, String key, int count) {
@@ -127,5 +143,14 @@ public class BackupDriveBlock extends HorizontalDirectionalBlock implements IBE<
     @Override
     public BlockEntityType<? extends BackupDriveBlockEntity> getBlockEntityType() {
         return ModBlockEntityTypes.BACKUP_DRIVE.get();
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    private static final class Client {
+        static void openScreen(Level level, BlockPos pos) {
+            if (level.getBlockEntity(pos) instanceof BackupDriveBlockEntity drive) {
+                Minecraft.getInstance().setScreen(new BackupDriveScreen(drive));
+            }
+        }
     }
 }

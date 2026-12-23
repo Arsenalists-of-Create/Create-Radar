@@ -14,9 +14,9 @@ import com.happysg.radar.block.monitor.MonitorBlockEntity;
 import com.happysg.radar.block.monitor.MonitorMultiBlockHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -36,8 +36,9 @@ public final class RadarLinkBackup {
     /**
      * @param outOfRange  links whose radar, monitor or controller is outside the region
      * @param unsupported weapon and radar warning receiver links, which are not backed up yet
+     * @param complete    false if part of the region is not loaded, so links there could not be seen
      */
-    public record SaveResult(LinkSnapshot snapshot, int outOfRange, int unsupported) {}
+    public record SaveResult(LinkSnapshot snapshot, int outOfRange, int unsupported, boolean complete) {}
 
     /**
      * @param missing links with a missing or different block
@@ -47,7 +48,7 @@ public final class RadarLinkBackup {
 
     private enum Outcome { RESTORED, ALREADY_LINKED, MISSING, IN_USE }
 
-    public static SaveResult save(ServerLevel level, BlockPos drive, Direction driveFacing) {
+    public static SaveResult save(ServerLevel level, BlockPos drive, Direction driveFacing, BackupRegion region) {
         NetworkData data = NetworkData.get(level);
         ARADData arad = ARADData.get(level);
         ResourceKey<Level> dim = level.dimension();
@@ -58,7 +59,9 @@ public final class RadarLinkBackup {
         int outOfRange = 0;
         int unsupported = 0;
 
-        for (BlockEntity be : blockEntitiesAround(level, drive)) {
+        List<BlockEntity> found = new ArrayList<>();
+        boolean complete = collectBlockEntities(level, drive, region, found);
+        for (BlockEntity be : found) {
             BlockPos pos = be.getBlockPos();
 
             if (be instanceof NetworkFiltererBlockEntity) {
@@ -78,8 +81,8 @@ public final class RadarLinkBackup {
                             || link.getWeaponEndpointType() != DataLinkBlockEntity.WeaponEndpointType.NONE) {
                         unsupported++;
                     }
-                } else if (!LinkSnapshot.inRange(controller.subtract(drive))
-                        || !LinkSnapshot.inRange(endpoint.subtract(drive))) {
+                } else if (!region.contains(controller.subtract(drive))
+                        || !region.contains(endpoint.subtract(drive))) {
                     outOfRange++;
                 } else {
                     links.add(new Link(kind, pos.subtract(drive), be.getBlockState().getValue(DataLinkBlock.FACING),
@@ -88,7 +91,7 @@ public final class RadarLinkBackup {
             }
         }
 
-        return new SaveResult(new LinkSnapshot(driveFacing, links, monitors, controllers), outOfRange, unsupported);
+        return new SaveResult(new LinkSnapshot(driveFacing, links, monitors, controllers), outOfRange, unsupported, complete);
     }
 
     private static Kind kindOf(NetworkData.Group group, BlockPos endpoint) {
@@ -285,22 +288,26 @@ public final class RadarLinkBackup {
         return level.isLoaded(pos) ? level.getBlockEntity(pos) : null;
     }
 
-    private static List<BlockEntity> blockEntitiesAround(ServerLevel level, BlockPos center) {
-        List<BlockEntity> found = new ArrayList<>();
-        int radius = LinkSnapshot.RADIUS;
-        for (int x = SectionPos.blockToSectionCoord(center.getX() - radius);
-             x <= SectionPos.blockToSectionCoord(center.getX() + radius); x++) {
-            for (int z = SectionPos.blockToSectionCoord(center.getZ() - radius);
-                 z <= SectionPos.blockToSectionCoord(center.getZ() + radius); z++) {
+    /** Returns false if part of the region is not loaded. */
+    private static boolean collectBlockEntities(ServerLevel level, BlockPos drive, BackupRegion region,
+                                                List<BlockEntity> found) {
+        ChunkPos first = new ChunkPos(drive.offset(region.offset()));
+        ChunkPos last = new ChunkPos(drive.offset(region.lastBlock()));
+        boolean complete = true;
+        for (int x = first.x; x <= last.x; x++) {
+            for (int z = first.z; z <= last.z; z++) {
                 LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
-                if (chunk == null) continue;
+                if (chunk == null) {
+                    complete = false;
+                    continue;
+                }
                 for (BlockEntity be : chunk.getBlockEntities().values()) {
-                    if (!be.isRemoved() && LinkSnapshot.inRange(be.getBlockPos().subtract(center))) {
+                    if (!be.isRemoved() && region.contains(be.getBlockPos().subtract(drive))) {
                         found.add(be);
                     }
                 }
             }
         }
-        return found;
+        return complete;
     }
 }

@@ -18,8 +18,9 @@ import java.util.List;
  * belong to the direction the drive was facing when they were saved.
  */
 public record LinkSnapshot(Direction facing, List<Link> links, List<Monitor> monitors, List<BlockPos> controllers) {
-    /** Links further away than this, on any axis, are neither saved nor restored. */
-    public static final int RADIUS = 16;
+    /** The furthest a region can reach. Anything beyond that in saved data is damaged. */
+    private static final int MAX_DISTANCE = BackupRegion.MAX_OFFSET + BackupRegion.MAX_SIZE;
+    private static final int MAX_MONITOR_SIZE = 16;
 
     private static final int VERSION = 1;
     /** Upper bound for data read from schematics, which players can edit. */
@@ -58,10 +59,10 @@ public record LinkSnapshot(Direction facing, List<Link> links, List<Monitor> mon
         controllers = List.copyOf(controllers);
     }
 
-    public static boolean inRange(BlockPos relative) {
-        return Math.abs(relative.getX()) <= RADIUS
-                && Math.abs(relative.getY()) <= RADIUS
-                && Math.abs(relative.getZ()) <= RADIUS;
+    private static boolean inRange(BlockPos relative) {
+        return Math.abs(relative.getX()) <= MAX_DISTANCE
+                && Math.abs(relative.getY()) <= MAX_DISTANCE
+                && Math.abs(relative.getZ()) <= MAX_DISTANCE;
     }
 
     public boolean isEmpty() {
@@ -146,7 +147,7 @@ public record LinkSnapshot(Direction facing, List<Link> links, List<Monitor> mon
         for (CompoundTag entry : entries(tag, "Monitors")) {
             BlockPos pos = readPos(entry, "Pos");
             int size = entry.getInt("Size");
-            if (pos != null && size >= 1 && size <= RADIUS) {
+            if (pos != null && size >= 1 && size <= MAX_MONITOR_SIZE) {
                 monitors.add(new Monitor(pos, size));
             }
         }

@@ -3,6 +3,7 @@ package com.happysg.radar.gametest;
 import com.happysg.radar.CreateRadar;
 import com.happysg.radar.block.backup.BackupDriveBlock;
 import com.happysg.radar.block.backup.BackupDriveBlockEntity;
+import com.happysg.radar.block.backup.BackupRegion;
 import com.happysg.radar.block.backup.LinkSnapshot;
 import com.happysg.radar.block.backup.RadarLinkBackup;
 import com.happysg.radar.block.behavior.networks.NetworkData;
@@ -10,9 +11,11 @@ import com.happysg.radar.block.controller.networkcontroller.NetworkFiltererBlock
 import com.happysg.radar.block.datalink.DataLinkBlockEntity;
 import com.happysg.radar.block.monitor.MonitorBlock;
 import com.happysg.radar.block.monitor.MonitorBlockEntity;
+import com.happysg.radar.networking.packets.BackupDrivePacket;
 import com.happysg.radar.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -219,6 +222,84 @@ public final class BackupDriveGameTests {
                 .thenSucceed();
     }
 
+    /** Only links that lie in the area completely are saved, and a rotated copy keeps its area. */
+    @GameTest(templateNamespace = "simulated", template = TEMPLATE, timeoutTicks = 200)
+    public static void backupDriveSavesOnlyItsArea(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos original = buildNetwork(helper, 9);
+        BlockPos copy = original.offset(COPY_OFFSET);
+        var drive = (BackupDriveBlockEntity) level.getBlockEntity(original);
+
+        // Controller, radar and its link, but not the monitor.
+        BackupRegion radarOnly = new BackupRegion(BlockPos.ZERO, new Vec3i(3, 2, 4));
+        var result = RadarLinkBackup.save(level, original, Direction.EAST, radarOnly);
+        require(result.snapshot().links().size() == 1 && result.outOfRange() == 0 && result.snapshot().monitors().isEmpty(),
+                "Unexpected links for the radar's area: " + result);
+        // Same without the controller.
+        result = RadarLinkBackup.save(level, original, Direction.EAST,
+                new BackupRegion(BlockPos.ZERO, new Vec3i(2, 2, 4)));
+        require(result.snapshot().links().isEmpty() && result.outOfRange() == 1, "Unexpected links without controller: " + result);
+        // One block short of the monitor's link.
+        result = RadarLinkBackup.save(level, original, Direction.EAST,
+                new BackupRegion(BlockPos.ZERO, new Vec3i(6, 2, 4)));
+        require(result.snapshot().links().size() == 1, "The area is one block too large: " + result);
+
+        BackupRegion area = new BackupRegion(new BlockPos(-1, 0, 2), new Vec3i(4, 5, 6));
+        drive.setRegion(area);
+        for (Rotation rotation : Rotation.values()) {
+            level.setBlock(copy, level.getBlockState(original).rotate(rotation), Block.UPDATE_CLIENTS);
+            var pasted = (BackupDriveBlockEntity) level.getBlockEntity(copy);
+            pasted.loadWithComponents(drive.saveWithoutMetadata(level.registryAccess()), level.registryAccess());
+            var turn = new LinkSnapshot.Orientation(Mirror.NONE, rotation);
+            for (BlockPos pos : BlockPos.betweenClosed(-3, -1, -3, 8, 6, 9)) {
+                require(area.contains(pos) == pasted.getRegion().contains(turn.apply(pos)),
+                        rotation + " moved the area to " + pasted.getRegion());
+            }
+        }
+        helper.succeed();
+    }
+
+    /** What the menu does, including requests a player should not be able to make. */
+    @GameTest(templateNamespace = "simulated", template = TEMPLATE, timeoutTicks = 200)
+    public static void backupDriveMenuActions(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos pos = buildNetwork(helper, 10);
+        var drive = (BackupDriveBlockEntity) level.getBlockEntity(pos);
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        player.getAbilities().mayBuild = true;
+        player.setPos(Vec3.atCenterOf(pos.west(2)));
+        BackupRegion small = new BackupRegion(new BlockPos(40, 0, 0), new Vec3i(2, 2, 2));
+
+        send(level, player, pos, BackupDrivePacket.Action.SET_REGION, small);
+        require(drive.getRegion().equals(small), "The area was not changed");
+        send(level, player, pos, BackupDrivePacket.Action.SAVE, small);
+        require(drive.getSnapshot() == null, "An empty area was saved");
+        send(level, player, pos, BackupDrivePacket.Action.SAVE, BackupRegion.DEFAULT);
+        require(drive.getSnapshot() != null && drive.getSnapshot().links().size() == 2, "Save did not work");
+        require(drive.getRegion().equals(BackupRegion.DEFAULT), "Save ignored the area of the menu");
+        send(level, player, pos, BackupDrivePacket.Action.SET_REGION, small);
+        require(drive.getRegion().equals(BackupRegion.DEFAULT), "The area of a full drive was changed");
+
+        player.setPos(Vec3.atCenterOf(pos.west(40)));
+        send(level, player, pos, BackupDrivePacket.Action.CLEAR, small);
+        require(drive.getSnapshot() != null, "The drive was cleared from far away");
+        player.setPos(Vec3.atCenterOf(pos.west(2)));
+        player.getAbilities().mayBuild = false;
+        send(level, player, pos, BackupDrivePacket.Action.CLEAR, small);
+        require(drive.getSnapshot() != null, "The drive was cleared without permission to build");
+        player.getAbilities().mayBuild = true;
+        send(level, player, pos, BackupDrivePacket.Action.CLEAR, small);
+        require(drive.getSnapshot() == null, "The drive was not cleared");
+
+        BackupRegion huge = new BackupRegion(new BlockPos(-9999, 0, 9999), new Vec3i(9999, 0, -5));
+        require(huge.equals(new BackupRegion(new BlockPos(-128, 0, 128), new Vec3i(128, 1, 1))), "Limits do not work: " + huge);
+        helper.succeed();
+    }
+
+    private static void send(ServerLevel level, Player player, BlockPos pos, BackupDrivePacket.Action action, BackupRegion region) {
+        new BackupDrivePacket(pos, action, region).apply(level, player);
+    }
+
 
     // Fixture
 
@@ -282,7 +363,8 @@ public final class BackupDriveGameTests {
     }
 
     private static void saveDrive(ServerLevel level, BlockPos pos) {
-        var result = RadarLinkBackup.save(level, pos, level.getBlockState(pos).getValue(BackupDriveBlock.FACING));
+        var result = RadarLinkBackup.save(level, pos, level.getBlockState(pos).getValue(BackupDriveBlock.FACING),
+                BackupRegion.DEFAULT);
         require(result.snapshot().links().size() == 2 && result.outOfRange() == 0 && result.unsupported() == 0,
                 "Unexpected save result: " + result);
         ((BackupDriveBlockEntity) level.getBlockEntity(pos)).setSnapshot(result.snapshot());
